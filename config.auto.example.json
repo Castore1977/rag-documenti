@@ -1,0 +1,8 @@
+{
+  "llm_provider": "local",
+  "source_dir": "/path/to/your/Documents",
+  "local_llm_url": "http://127.0.0.1:8081/v1",
+  "local_llm_model": "qwen3-8b",
+  "gemini_api_key": "",
+  "gemini_model": "gemini-2.5-flash"
+}

@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG Documenti — Archivio &amp; Ricerca Intelligente</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- Header Persistente -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">📄</div>
+        <div>
+          <h1 class="brand-title">RAG Documenti</h1>
+          <div class="kpi-strip" aria-label="Contatori archivio">
+            <button type="button" class="kpi-pill" data-kpi-status="" title="Mostra tutti i documenti">
+              <span id="total-docs-badge">0 documenti</span>
+            </button>
+            <button type="button" class="kpi-pill kpi-ok" data-kpi-status="ok" title="Filtra documenti verificati (OK)">
+              ✓ <span id="kpi-ok-count">0</span> OK
+            </button>
+            <button type="button" class="kpi-pill kpi-warn" data-kpi-status="needs_review" title="Filtra documenti da verificare">
+              ⚠ <span id="kpi-review-count">0</span> Da verificare
+            </button>
+            <button type="button" class="kpi-pill kpi-err" data-kpi-status="error" title="Filtra documenti con errori o vuoti">
+              ✕ <span id="kpi-error-count">0</span> Errori
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-scan-start" class="btn btn-primary" type="button">
+          <span class="btn-icon">▶</span> Avvia Scansione
+        </button>
+        <button id="btn-scan-pause" class="btn btn-secondary hidden" type="button" title="Sospendi la scansione dopo il file corrente">
+          <span class="btn-icon">⏸</span> Pausa
+        </button>
+        <button id="btn-scan-retry" class="btn btn-secondary" type="button" title="Rianalizza solo i documenti marcati Da verificare">
+          <span class="btn-icon">↻</span> Riprova Da Verificare
+        </button>
+        <button id="btn-scan-force" class="btn btn-secondary" type="button" title="Rianalizza tutti i file ignorando la cache">
+          <span class="btn-icon">↻</span> Forza Riscansione
+        </button>
+      </div>
+    </div>
+
+    <!-- Barra di stato scansione live (visibile quando running == true) -->
+    <div id="scan-live-bar" class="scan-live-bar hidden" role="status" aria-live="polite">
+      <div class="scan-live-inner">
+        <div class="scan-status-top">
+          <div class="scan-status-left">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="scan-stage-badge" class="badge badge-info">Inizializzazione</span>
+            <span id="scan-current-file" class="scan-current-file" title="">In attesa...</span>
+          </div>
+          <div class="scan-status-right">
+            <span id="scan-counts" class="scan-counts">0 / 0</span>
+            <span id="scan-eta" class="scan-eta">ETA: --</span>
+          </div>
+        </div>
+        <div class="progress-track" aria-label="Avanzamento scansione">
+          <div id="scan-progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="scan-meta-row">
+          <span id="scan-extra-stats">Saltati: 0 &bull; Errori: 0</span>
+          <span id="scan-percent">0%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigazione Tab -->
+    <nav class="tab-nav" aria-label="Sezioni principali">
+      <div class="tab-nav-inner">
+        <button class="tab-btn active" data-tab="chat" type="button">💬 Chat &amp; Ricerca</button>
+        <button class="tab-btn" data-tab="archive" type="button">🗂️ Archivio Documenti</button>
+        <button class="tab-btn" data-tab="maintenance" type="button">⏰ Scadenze, Duplicati &amp; Export</button>
+        <button class="tab-btn" data-tab="settings" type="button">⚙️ Impostazioni &amp; Hardware</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="main-container">
+    <!-- Toast notifiche -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Banner post-scansione per nuovi documenti Da verificare -->
+    <div id="scan-review-banner" class="review-banner hidden" role="region" aria-label="Documenti da verificare">
+      <div class="review-banner-text">
+        <strong id="scan-review-banner-msg">Nuovi documenti richiedono verifica.</strong>
+      </div>
+      <div class="actions-cell">
+        <button id="btn-banner-review" type="button" class="btn btn-primary btn-sm">Revisiona ora</button>
+        <button id="btn-banner-accept-all" type="button" class="btn btn-secondary btn-sm">✓ Accetta tutti come OK</button>
+        <button id="btn-banner-dismiss" type="button" class="btn-icon-only" aria-label="Chiudi avviso">✕</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: Chat & Ricerca -->
+    <section id="tab-chat" class="tab-panel active">
+      <div class="card">
+        <h2 class="section-title">Chiedi ai tuoi documenti</h2>
+        <p class="section-desc">
+          Poni una domanda in linguaggio naturale su importi, scadenze, pagamenti o contenuti testuali.
+        </p>
+
+        <form id="query-form" class="query-form">
+          <input
+            id="query-input"
+            type="text"
+            class="input-lg"
+            placeholder="Es. Quando ho pagato l'ultima volta la bolletta della luce?"
+            autocomplete="off"
+            required
+          />
+          <button id="btn-query-submit" type="submit" class="btn btn-primary btn-lg">
+            Cerca
+          </button>
+        </form>
+
+        <div class="scope-filters-row">
+          <span class="chips-label">Limita ricerca (opzionale):</span>
+          <select id="query-scope-category" aria-label="Filtra ricerca per categoria">
+            <option value="">Tutte le categorie</option>
+          </select>
+          <input id="query-scope-year" type="text" placeholder="Anno (es. 2024)" maxlength="4" aria-label="Filtra ricerca per anno" />
+          <input id="query-scope-persona" type="text" placeholder="Persona" aria-label="Filtra ricerca per persona" />
+        </div>
+
+        <div class="example-chips">
+          <span class="chips-label">Esempi:</span>
+          <button type="button" class="chip example-query" data-query="Quando ho pagato l'ultima volta la bolletta della luce?">
+            Quando ho pagato l'ultima volta la bolletta della luce?
+          </button>
+          <button type="button" class="chip example-query" data-query="Quanto ho pagato di alimenti nel 2024?">
+            Quanto ho pagato di alimenti nel 2024?
+          </button>
+          <button type="button" class="chip example-query" data-query="Quali documenti sono in scadenza nei prossimi 60 giorni?">
+            Quali documenti sono in scadenza nei prossimi 60 giorni?
+          </button>
+        </div>
+      </div>
+
+      <!-- Area Risposta -->
+      <div id="query-loading" class="card hidden">
+        <div class="loading-inline">
+          <span class="spinner"></span>
+          <span>Analisi e sintesi della risposta in corso...</span>
+        </div>
+      </div>
+
+      <div id="query-result-card" class="card hidden">
+        <div class="result-header">
+          <h3 class="result-title">Risposta</h3>
+          <span id="query-mode-badge" class="badge badge-indigo">RAG</span>
+        </div>
+
+        <div id="query-answer" class="query-answer"></div>
+
+        <details id="query-sql-details" class="sql-details hidden">
+          <summary>Mostra query SQL generata</summary>
+          <pre id="query-sql-code" class="sql-code"></pre>
+        </details>
+
+        <div id="query-citations-section" class="citations-section hidden">
+          <h4 class="citations-title">Fonti e Documenti Citati</h4>
+          <div id="query-citations-list" class="citations-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Archivio Documenti -->
+    <section id="tab-archive" class="tab-panel">
+      <div class="card">
+        <div class="archive-header">
+          <div>
+            <h2 class="section-title">Archivio Documenti</h2>
+            <div class="quick-status-chips" role="group" aria-label="Filtri rapidi stato">
+              <button type="button" class="chip quick-status-chip active" data-status="">Tutti</button>
+              <button type="button" class="chip quick-status-chip" data-status="needs_review">⚠ Da verificare</button>
+              <button type="button" class="chip quick-status-chip" data-status="ok">✓ Verificati (OK)</button>
+              <button type="button" class="chip quick-status-chip" data-status="error">✕ Errori / File vuoti</button>
+            </div>
+          </div>
+          <div class="actions-cell">
+            <button id="btn-accept-all-review" type="button" class="btn btn-secondary btn-sm">✓ Accetta tutti Da verificare</button>
+            <button id="btn-archive-refresh" type="button" class="btn btn-secondary btn-sm">↻ Aggiorna</button>
+          </div>
+        </div>
+
+        <div class="filters-grid">
+          <div class="filter-group">
+            <label for="filter-search">Ricerca testo</label>
+            <input id="filter-search" type="search" placeholder="Titolo, causale, testo..." />
+          </div>
+          <div class="filter-group">
+            <label for="filter-category">Categoria</label>
+            <select id="filter-category">
+              <option value="">Tutte le categorie</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="filter-year">Anno</label>
+            <input id="filter-year" type="text" placeholder="Es. 2024" maxlength="4" />
+          </div>
+          <div class="filter-group">
+            <label for="filter-persona">Persona</label>
+            <input id="filter-persona" type="text" placeholder="Es. Marco" />
+          </div>
+          <div class="filter-group">
+            <label for="filter-status">Stato</label>
+            <select id="filter-status">
+              <option value="">Tutti</option>
+              <option value="needs_review">Da verificare</option>
+              <option value="ok">OK</option>
+              <option value="error">Errori</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Titolo Parlante</th>
+                <th>Categoria</th>
+                <th>Tag</th>
+                <th>Data</th>
+                <th>Importo</th>
+                <th>Beneficiario</th>
+                <th>Stato</th>
+                <th class="col-actions">Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="documents-tbody">
+              <tr>
+                <td colspan="8" class="empty-cell">Caricamento documenti...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Scadenze, Duplicati & Export -->
+    <section id="tab-maintenance" class="tab-panel">
+      <div class="two-col-grid">
+        <!-- Scadenze -->
+        <div class="card">
+          <div class="card-header-row">
+            <h2 class="section-title">Documenti in Scadenza (60 gg)</h2>
+            <button id="btn-refresh-expiring" type="button" class="btn btn-secondary btn-sm">↻ Aggiorna</button>
+          </div>
+          <div id="expiring-list" class="stack-list">
+            <p class="muted-text">Caricamento scadenze...</p>
+          </div>
+        </div>
+
+        <!-- Duplicati -->
+        <div class="card">
+          <div class="card-header-row">
+            <h2 class="section-title">Duplicati Rilevati</h2>
+            <div class="actions-cell">
+              <button id="btn-cleanup-duplicates" type="button" class="btn btn-danger btn-sm">🧹 Elimina tutti i duplicati</button>
+              <button id="btn-refresh-duplicates" type="button" class="btn btn-secondary btn-sm">↻ Aggiorna</button>
+            </div>
+          </div>
+          <div id="duplicates-list" class="stack-list">
+            <p class="muted-text">Caricamento duplicati...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Export CSV -->
+      <div class="card mt-lg">
+        <h2 class="section-title">Esporta Archivio in CSV</h2>
+        <p class="section-desc">Scarica un file CSV compatibile con Excel e LibreOffice Calc filtrato per anno o categoria.</p>
+        <form id="export-csv-form" class="export-form">
+          <div class="filter-group">
+            <label for="export-year">Anno (opzionale)</label>
+            <input id="export-year" type="text" placeholder="Es. 2024" maxlength="4" />
+          </div>
+          <div class="filter-group">
+            <label for="export-category">Categoria (opzionale)</label>
+            <select id="export-category">
+              <option value="">Tutte le categorie</option>
+            </select>
+          </div>
+          <div class="export-action">
+            <button type="submit" class="btn btn-primary">⬇ Scarica CSV</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Pulizia & Reset Archivio -->
+      <div class="card mt-lg">
+        <h2 class="section-title">Manutenzione &amp; Pulizia Archivio</h2>
+        <p class="section-desc">Rimuovi i record dei file già eliminati dal disco oppure azzera l'archivio metadati per ripartire da zero.</p>
+        <div class="actions-cell">
+          <button id="btn-archive-prune" type="button" class="btn btn-secondary">🧹 Pulisci file mancanti</button>
+          <button id="btn-archive-reset" type="button" class="btn btn-danger">⚠️ Azzera Archivio Metadati</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Impostazioni & Hardware -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="two-col-grid">
+        <!-- Configurazione -->
+        <div class="card">
+          <h2 class="section-title">Configurazione Motore &amp; Cartella</h2>
+          <form id="settings-form" class="settings-form">
+            <div class="form-group">
+              <label for="setting-provider">Provider LLM</label>
+              <select id="setting-provider" name="llm_provider">
+                <option value="local">Locale (llama.cpp / Ollama / OpenAI-compatible)</option>
+                <option value="gemini">Google Gemini API</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="setting-source-dir">Cartella Sorgente Documenti</label>
+              <input id="setting-source-dir" name="source_dir" type="text" placeholder="/percorso/ai/documenti" required />
+            </div>
+
+            <div id="local-settings-group" class="provider-group">
+              <div class="form-group">
+                <label for="setting-local-url">URL Server LLM Locale</label>
+                <input id="setting-local-url" name="local_llm_url" type="url" placeholder="http://127.0.0.1:8080/v1" />
+              </div>
+              <div class="form-group">
+                <label for="setting-local-model">Modello Locale</label>
+                <input id="setting-local-model" name="local_llm_model" type="text" placeholder="qwen2.5-7b-instruct" />
+              </div>
+            </div>
+
+            <div id="gemini-settings-group" class="provider-group">
+              <div class="form-group">
+                <label for="setting-gemini-key">Gemini API Key</label>
+                <input id="setting-gemini-key" name="gemini_api_key" type="password" placeholder="AIza..." autocomplete="off" />
+                <small class="help-text">Lascia <code>********</code> per mantenere la chiave salvata.</small>
+              </div>
+              <div class="form-group">
+                <label for="setting-gemini-model">Modello Gemini</label>
+                <input id="setting-gemini-model" name="gemini_model" type="text" placeholder="gemini-flash-latest" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">💾 Salva Impostazioni</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Hardware Rilevato -->
+        <div class="card">
+          <div class="card-header-row">
+            <h2 class="section-title">Profilo Hardware Rilevato</h2>
+            <button id="btn-refresh-hardware" type="button" class="btn btn-secondary btn-sm">↻ Rileva</button>
+          </div>
+          <div id="hardware-card-body" class="hardware-grid">
+            <p class="muted-text">Rilevamento hardware in corso...</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modale Modifica Rapida Documento -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="edit-modal-title">Modifica Rapida Documento</h3>
+        <button id="btn-modal-close" type="button" class="btn-icon-only" aria-label="Chiudi">✕</button>
+      </div>
+      <form id="edit-doc-form" class="modal-body">
+        <input id="edit-doc-id" type="hidden" />
+
+        <div class="form-grid-2">
+          <div class="form-group span-2">
+            <label for="edit-titolo">Titolo Parlante</label>
+            <input id="edit-titolo" type="text" required />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-categoria">Categoria</label>
+            <select id="edit-categoria" required></select>
+          </div>
+
+          <div class="form-group">
+            <label for="edit-tags">Tag (separati da virgola)</label>
+            <input id="edit-tags" type="text" placeholder="tasse, 2024, ricevuta" />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-data-doc">Data Documento (GG/MM/AAAA o AAAA)</label>
+            <div class="date-input-row">
+              <input id="edit-data-doc" type="text" placeholder="12/05/2024 o 2024" />
+              <input id="edit-data-doc-picker" type="date" class="date-picker-btn" title="Scegli dal calendario" aria-label="Scegli data documento dal calendario" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="edit-data-scad">Data Scadenza (GG/MM/AAAA o AAAA)</label>
+            <div class="date-input-row">
+              <input id="edit-data-scad" type="text" placeholder="12/05/2025 o 2025" />
+              <input id="edit-data-scad-picker" type="date" class="date-picker-btn" title="Scegli dal calendario" aria-label="Scegli data scadenza dal calendario" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="edit-importo">Importo</label>
+            <input id="edit-importo" type="number" step="0.01" placeholder="0.00" />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-valuta">Valuta</label>
+            <input id="edit-valuta" type="text" value="EUR" maxlength="8" />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-beneficiario">Beneficiario / Controparte</label>
+            <input id="edit-beneficiario" type="text" />
+          </div>
+
+          <div class="form-group">
+            <label for="edit-persona">Persona</label>
+            <input id="edit-persona" type="text" />
+          </div>
+
+          <div class="form-group span-2">
+            <label for="edit-causale">Causale</label>
+            <input id="edit-causale" type="text" />
+          </div>
+
+          <div class="form-group span-2">
+            <label for="edit-sintesi">Sintesi</label>
+            <textarea id="edit-sintesi" rows="3"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-modal-cancel" type="button" class="btn btn-secondary">Annulla</button>
+          <button type="submit" class="btn btn-primary">Salva e Conferma (OK)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modale Anteprima Documento -->
+  <div id="preview-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 id="preview-modal-title">Anteprima Documento</h3>
+        <div class="actions-cell">
+          <button id="btn-preview-edit" type="button" class="btn btn-secondary btn-sm">✏️ Modifica</button>
+          <button id="btn-preview-open" type="button" class="btn btn-secondary btn-sm">📄 Apri esterno</button>
+          <button id="btn-preview-delete" type="button" class="btn btn-danger btn-sm">🗑️ Cestino</button>
+          <button id="btn-preview-close" type="button" class="btn-icon-only" aria-label="Chiudi">✕</button>
+        </div>
+      </div>
+      <div id="preview-modal-body" class="preview-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

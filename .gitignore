@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local data, SQLite databases, logs and personal configuration
+data/
+logs/
+backup/
+config.auto.json
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Build & Release artifacts
+dist/
+build/
+*.tar.gz
+*.zip
+Manuale_IT.pdf
+Manual_EN.pdf
+
+# Orchestrator / Agent / IDE local files
+.orchestrator/
+.agents/
+.agent/
+dashboard.html
+orchestrator.py
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,32 @@
+[project]
+name = "rag-documenti"
+version = "1.0.0"
+description = "Local intelligent document archive with OCR, hybrid SQLite FTS5 + Vector RAG, local LLM / Gemini, and Web UI"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "httpx>=0.27.0",
+    "pymupdf>=1.24.0",
+    "pytesseract>=0.3.13",
+    "pillow>=11.0.0",
+    "python-docx>=1.1.2",
+    "striprtf>=0.0.26",
+    "odfpy>=1.4.1",
+    "numpy>=1.26.0",
+    "fastembed>=0.4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"

@@ -1,0 +1,109 @@
+name: Test, Build Manuals & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system OCR & PDF dependencies and run tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ita poppler-utils pandoc weasyprint fonts-liberation
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest -v
+
+      - name: Generate Bilingual PDF Manuals (IT & EN) & Source Archive
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
+
+          # Italian complete manual
+          {
+            cat docs/it/installazione.md
+            printf '\n\n<div class="page-break"></div>\n\n'
+            cat docs/it/guida-uso.md
+          } > dist/manuale_it.md
+
+          pandoc dist/manuale_it.md \
+            --from=gfm --to=html5 --standalone --embed-resources \
+            --toc --toc-depth=2 \
+            --metadata title="RAG Documenti — Manuale Completo (${TAG})" \
+            --css=.github/pdf-style.css \
+            -o dist/manuale_it.html
+          weasyprint dist/manuale_it.html dist/Manuale_IT.pdf
+
+          # English complete manual
+          {
+            cat docs/en/installation.md
+            printf '\n\n<div class="page-break"></div>\n\n'
+            cat docs/en/user-guide.md
+          } > dist/manual_en.md
+
+          pandoc dist/manual_en.md \
+            --from=gfm --to=html5 --standalone --embed-resources \
+            --toc --toc-depth=2 \
+            --metadata title="RAG Documenti — Complete Manual (${TAG})" \
+            --css=.github/pdf-style.css \
+            -o dist/manual_en.html
+          weasyprint dist/manual_en.html dist/Manual_EN.pdf
+
+          # Clean source archive
+          STAGE="dist/rag-documenti-${TAG}"
+          mkdir -p "$STAGE"
+          cp -a README.md README.it.md LICENSE pyproject.toml .env.example config.auto.example.json install.sh uninstall.sh start_rag.sh cleanup_duplicates.py app tests docs "$STAGE/"
+          find "$STAGE" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+          tar -czf "dist/rag-documenti-${TAG}.tar.gz" -C dist "rag-documenti-${TAG}"
+
+          ls -lh dist/*.pdf dist/*.tar.gz
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: RAG Documenti ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## RAG Documenti — ${{ steps.meta.outputs.tag }}
+
+            Local intelligent document archive with OCR, hybrid SQLite FTS5 + Vector RAG, NL-to-SQL, local LLM / Gemini support, and Web UI.
+
+            ### Downloads / Download
+            - **`rag-documenti-${{ steps.meta.outputs.tag }}.tar.gz`** — Full source archive (extract and run `./install.sh` on Linux/macOS)
+            - **`Manuale_IT.pdf`** — Manuale completo in Italiano (Installazione + Guida all'uso)
+            - **`Manual_EN.pdf`** — Complete English Manual (Installation + User Guide)
+          files: |
+            dist/rag-documenti-${{ steps.meta.outputs.tag }}.tar.gz
+            dist/Manuale_IT.pdf
+            dist/Manual_EN.pdf
